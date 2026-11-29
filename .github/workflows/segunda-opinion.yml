@@ -39,6 +39,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           RAMA: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
+          PRINCIPAL: ${{ github.event.repository.default_branch }}
         run: |
           # Sin "set -e": cualquier fallo termina en exit 0 para no marcar nada en rojo.
           if [ -z "$OPENROUTER_API_KEY" ]; then echo "Sin clave OPENROUTER_API_KEY; se omite."; exit 0; fi
@@ -46,8 +47,8 @@ jobs:
             # Si la rama ya tiene un PR abierto, ese PR recibe la revisión; no duplicar.
             ABIERTO="$(gh pr list -R "$REPO" --head "$RAMA" --state open --json number --jq '.[0].number' 2>/dev/null)"
             if [ -n "$ABIERTO" ]; then echo "La rama tiene el PR #$ABIERTO; la revisión va ahí."; exit 0; fi
-            BASE="$(git merge-base origin/main "$HEAD" 2>/dev/null)"
-            if [ -z "$BASE" ]; then echo "No se encontró la base con main; se omite."; exit 0; fi
+            BASE="$(git merge-base "origin/${PRINCIPAL:-main}" "$HEAD" 2>/dev/null)"
+            if [ -z "$BASE" ]; then echo "No se encontró la base con la rama principal; se omite."; exit 0; fi
           fi
           # Tres puntos: solo los cambios del PR desde donde se separó de la base.
           git diff "$BASE...$HEAD" -- . ':(exclude,glob)**/*.lock' ':(exclude,glob)**/secrets.json' \
