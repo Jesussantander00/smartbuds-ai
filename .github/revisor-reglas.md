@@ -1,0 +1,7 @@
+- SmartBuds AI: app Flutter (Android/iOS) y página web PWA. Jarvis es el control por voz.
+- YouTube: solo el reproductor oficial (IFrame/WebView), visible, mínimo 200×200, sin capas encima, sin extraer audio y sin sonar en segundo plano.
+- Nunca abrir otra app (YouTube Music, Spotify…) sin permiso explícito del usuario. No controlar YouTube Music de forma no oficial ni usar APIs privadas.
+- Spotify está desactivado y Jarvis no lo maneja.
+- Nunca subir claves ni secrets.json; nada de claves de API dentro de la app.
+- Las pruebas automáticas no prueban que algo funcione en un teléfono: no marcar nada como funcional sin prueba real.
+- PR pequeños; no eliminar funciones existentes sin documentar su impacto.
