@@ -21,7 +21,7 @@ concurrency:
 jobs:
   revisar:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,11 +67,19 @@ jobs:
               {role: "user", content: ("Revisa este diff de un pull request. " + $nota + "\n\n" + $diff)}
             ]
           }' > req.json || { echo "No se pudo armar la petición"; exit 0; }
-          if ! curl -sS --max-time 120 https://openrouter.ai/api/v1/chat/completions \
-               -H "Authorization: Bearer $OPENROUTER_API_KEY" -H "Content-Type: application/json" \
-               -d @req.json > resp.json; then echo "OpenRouter no respondió"; exit 0; fi
-          TEXT="$(jq -r '.choices[0].message.content // empty' resp.json 2>/dev/null)"
-          MODEL="$(jq -r '.model // "desconocido"' resp.json 2>/dev/null)"
+          # openrouter/free elige un modelo al azar; algunos gastan todo en razonar y no
+          # escriben respuesta. Si llega vacía, se intenta de nuevo (máximo 3 veces).
+          TEXT=""; MODEL="desconocido"
+          for INTENTO in 1 2 3; do
+            if ! curl -sS --max-time 90 https://openrouter.ai/api/v1/chat/completions \
+                 -H "Authorization: Bearer $OPENROUTER_API_KEY" -H "Content-Type: application/json" \
+                 -d @req.json > resp.json; then echo "Intento $INTENTO: OpenRouter no respondió"; continue; fi
+            TEXT="$(jq -r '.choices[0].message.content // empty' resp.json 2>/dev/null)"
+            MODEL="$(jq -r '.model // "desconocido"' resp.json 2>/dev/null)"
+            if [ -n "$(printf '%s' "$TEXT" | tr -d '[:space:]')" ]; then break; fi
+            echo "Intento $INTENTO: $MODEL no devolvió texto ($(jq -r '.choices[0].finish_reason // .error.message // "?"' resp.json 2>/dev/null))."
+            TEXT=""
+          done
           if [ -z "$TEXT" ]; then
             echo "Sin respuesta útil:"; head -c 500 resp.json; echo
             echo "OpenRouter no devolvió revisión (límite de uso o error)." >> "$GITHUB_STEP_SUMMARY"
