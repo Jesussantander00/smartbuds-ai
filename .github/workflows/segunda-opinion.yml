@@ -1,6 +1,8 @@
 # Segunda opinión con modelos gratis de OpenRouter.
-# En cada PR (también en borradores) y en cada push, manda el diff a
-# openrouter/free y publica un comentario de revisión. Solo comenta: no
+# Corre solo, sin depender de quien programa: en cada PR (también borradores),
+# en cada push al PR y en cada push a cualquier rama que todavía no tenga PR.
+# Manda el diff a openrouter/free y publica un comentario de revisión (en el PR,
+# o en el commit si la rama aún no tiene PR). Solo comenta: no
 # aprueba, no bloquea y no fusiona. Sin el secreto OPENROUTER_API_KEY se omite.
 # Usa solo modelos gratis y sin modelos de pago de respaldo, así que no genera
 # cobros. Ver docs/segunda-opinion.md.
@@ -8,11 +10,13 @@ name: Segunda opinión (modelos gratis)
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches-ignore: [main]
 permissions:
-  contents: read
+  contents: write        # solo para comentar en commits de ramas sin PR
   pull-requests: write
 concurrency:
-  group: segunda-opinion-${{ github.event.pull_request.number }}
+  group: segunda-opinion-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   revisar:
@@ -29,12 +33,22 @@ jobs:
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GH_TOKEN: ${{ github.token }}
+          EVENTO: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           PR: ${{ github.event.pull_request.number }}
+          RAMA: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
-          # Sin "set -e": cualquier fallo termina en exit 0 para no marcar el PR en rojo.
+          # Sin "set -e": cualquier fallo termina en exit 0 para no marcar nada en rojo.
           if [ -z "$OPENROUTER_API_KEY" ]; then echo "Sin clave OPENROUTER_API_KEY; se omite."; exit 0; fi
+          if [ "$EVENTO" = "push" ]; then
+            # Si la rama ya tiene un PR abierto, ese PR recibe la revisión; no duplicar.
+            ABIERTO="$(gh pr list -R "$REPO" --head "$RAMA" --state open --json number --jq '.[0].number' 2>/dev/null)"
+            if [ -n "$ABIERTO" ]; then echo "La rama tiene el PR #$ABIERTO; la revisión va ahí."; exit 0; fi
+            BASE="$(git merge-base origin/main "$HEAD" 2>/dev/null)"
+            if [ -z "$BASE" ]; then echo "No se encontró la base con main; se omite."; exit 0; fi
+          fi
           # Tres puntos: solo los cambios del PR desde donde se separó de la base.
           git diff "$BASE...$HEAD" -- . ':(exclude,glob)**/*.lock' ':(exclude,glob)**/secrets.json' \
             ':(exclude,glob)**/*.env' ':(exclude,glob)**/*.pem' ':(exclude,glob)**/*.key' > diff_full.txt
@@ -66,5 +80,11 @@ jobs:
           TEXT="$(printf '%s' "$TEXT" | sed 's/@/@\xE2\x80\x8B/g')"
           TEXT="${TEXT:0:60000}"
           printf '### 🔎 Segunda opinión (modelo gratis: %s)\n\n%s\n\n_Texto generado por una IA gratuita de OpenRouter. Solo comenta: no aprueba, no bloquea y no fusiona._\n' "$MODEL" "$TEXT" > comment.md
-          gh pr comment "$PR" --body-file comment.md || echo "No se pudo publicar el comentario"
+          if [ "$EVENTO" = "push" ]; then
+            jq -n --rawfile body comment.md '{body: $body}' > cuerpo.json
+            gh api "repos/$REPO/commits/$HEAD/comments" --input cuerpo.json --jq '.html_url' \
+              || echo "No se pudo comentar el commit"
+          else
+            gh pr comment "$PR" --body-file comment.md || echo "No se pudo publicar el comentario"
+          fi
           exit 0
